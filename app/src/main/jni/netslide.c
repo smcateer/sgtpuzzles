@@ -16,6 +16,7 @@
 #endif
 
 #include "puzzles.h"
+#include "network-draw.h"
 #include "tree234.h"
 
 #define MATMUL(xr,yr,m,x,y) do { \
@@ -1276,7 +1277,7 @@ static float *game_colours(frontend *fe, int *ncolours)
     ret[COL_POWERED * 3 + 2] = 1.0F;
 
     /*
-     * Barriers are red.
+     * Preserve the legacy barrier palette slot for Android colour indices.
      */
     ret[COL_BARRIER * 3 + 0] = 1.0F;
     ret[COL_BARRIER * 3 + 1] = 0.0F;
@@ -1311,16 +1312,6 @@ static float *game_colours(frontend *fe, int *ncolours)
     ret[COL_TEXT * 3 + 2] = 0.0;
 
     return ret;
-}
-
-static void draw_filled_line(drawing *dr, int x1, int y1, int x2, int y2,
-			     int colour)
-{
-    draw_line(dr, x1-1, y1, x2-1, y2, COL_WIRE);
-    draw_line(dr, x1+1, y1, x2+1, y2, COL_WIRE);
-    draw_line(dr, x1, y1-1, x2, y2-1, COL_WIRE);
-    draw_line(dr, x1, y1+1, x2, y2+1, COL_WIRE);
-    draw_line(dr, x1, y1, x2, y2, colour);
 }
 
 static void draw_rect_coords(drawing *dr, int x1, int y1, int x2, int y2,
@@ -1359,7 +1350,7 @@ static void draw_barrier_corner(drawing *dr, game_drawstate *ds,
     } else {
         draw_rect_coords(dr, bx+x1, by+y1,
                          bx+x1-(TILE_BORDER-1)*dx, by+y1-(TILE_BORDER-1)*dy,
-                         COL_BARRIER);
+                         COL_WIRE);
     }
 }
 
@@ -1378,7 +1369,7 @@ static void draw_barrier(drawing *dr, game_drawstate *ds,
     if (phase == 0) {
         draw_rect(dr, bx+x1-X(dir), by+y1-Y(dir), w, h, COL_WIRE);
     } else {
-        draw_rect(dr, bx+x1, by+y1, w, h, COL_BARRIER);
+        network_wall(dr, bx+x1, by+y1, w, h, COL_WIRE, COL_BACKGROUND);
     }
 }
 
@@ -1421,22 +1412,17 @@ static void draw_tile(drawing *dr, game_drawstate *ds, const game_state *state,
      * Draw the wires.
      */
     cx = cy = TILE_BORDER + (TILE_SIZE-TILE_BORDER) / 2.0F - 0.5F;
-    col = (tile & ACTIVE ? COL_POWERED : COL_WIRE);
-    for (dir = 1; dir < 0x10; dir <<= 1) {
-        if (tile & dir) {
-            ex = (TILE_SIZE - TILE_BORDER - 1.0F) / 2.0F * X(dir);
-            ey = (TILE_SIZE - TILE_BORDER - 1.0F) / 2.0F * Y(dir);
-            draw_filled_line(dr, bx+(int)cx, by+(int)cy,
-			     bx+(int)(cx+ex), by+(int)(cy+ey),
-			     COL_WIRE);
-        }
-    }
-    for (dir = 1; dir < 0x10; dir <<= 1) {
-        if (tile & dir) {
-            ex = (TILE_SIZE - TILE_BORDER - 1.0F) / 2.0F * X(dir);
-            ey = (TILE_SIZE - TILE_BORDER - 1.0F) / 2.0F * Y(dir);
-            draw_line(dr, bx+(int)cx, by+(int)cy,
-		      bx+(int)(cx+ex), by+(int)(cy+ey), col);
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass && !(tile & ACTIVE))
+            break;
+        for (dir = 1; dir < 0x10; dir <<= 1) {
+            if (!(tile & dir))
+                continue;
+            int centre = X(dir) ? (int)cx : (int)cy;
+            int distance = (dir == U || dir == L) ? centre - TILE_BORDER :
+                TILE_SIZE - 1 - centre;
+            network_arm(dr, bx+(int)cx, by+(int)cy, X(dir), Y(dir),
+                        distance, 1-pass, pass ? COL_POWERED : COL_WIRE);
         }
     }
 
@@ -1468,6 +1454,12 @@ static void draw_tile(drawing *dr, game_drawstate *ds, const game_state *state,
         }
 
         draw_polygon(dr, points, 4, col, COL_WIRE);
+        if (col == COL_POWERED) {
+            for (dir = 1; dir < 0x10; dir <<= 1)
+                if (tile & dir)
+                    network_arm(dr, bx+(int)cx, by+(int)cy, X(dir), Y(dir),
+                                (int)(TILE_SIZE * 0.24F) + 1, 0, col);
+        }
     }
 
     /*
@@ -1510,10 +1502,9 @@ static void draw_tile(drawing *dr, game_drawstate *ds, const game_state *state,
         } else {
             /*
              * The other tile extends into our border, but isn't
-             * actually connected to us. Just draw a single black
-             * dot.
+             * actually connected to us. Cap it flush with the grid line.
              */
-            draw_rect_coords(dr, px, py, px, py, COL_WIRE);
+            draw_rect_coords(dr, px-vx, py-vy, px+vx, py+vy, COL_WIRE);
         }
     }
 

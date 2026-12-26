@@ -868,22 +868,12 @@ class GameView(context: Context, attrs: AttributeSet?) : View(context, attrs), V
 
     @UsedByJNI
     override fun fillRect(x: Int, y: Int, w: Int, h: Int, colour: Int) {
+        if (w <= 0 || h <= 0) return
         paint.color = colours[colour]
         paint.style = Paint.Style.FILL
         paint.isAntiAlias = false // required for regions in Map to look continuous (and by API)
-        if (w == 1 && h == 1) {
-            canvas.drawPoint(x.toFloat(), y.toFloat(), paint)
-        } else if ((w == 1) xor (h == 1)) {
-            canvas.drawLine(
-                x.toFloat(),
-                y.toFloat(),
-                (x + w - 1).toFloat(),
-                (y + h - 1).toFloat(),
-                paint
-            )
-        } else {
-            canvas.drawRect(x - 0.5f, y - 0.5f, x + w - 0.5f, y + h - 0.5f, paint)
-        }
+        // Use the same pixel boundaries as clipRect, even for single pixels.
+        canvas.drawRect(x - 0.5f, y - 0.5f, x + w - 0.5f, y + h - 0.5f, paint)
         paint.isAntiAlias = true
     }
 

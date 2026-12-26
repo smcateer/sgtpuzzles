@@ -15,6 +15,7 @@
 #endif
 
 #include "puzzles.h"
+#include "network-draw.h"
 #include "tree234.h"
 
 /*
@@ -2647,14 +2648,14 @@ static float *game_colours(frontend *fe, int *ncolours)
     ret[COL_POWERED * 3 + 2] = 1.0F;
 
     /*
-     * Barriers are red.
+     * Preserve the legacy barrier palette slot for Android colour indices.
      */
     ret[COL_BARRIER * 3 + 0] = 1.0F;
     ret[COL_BARRIER * 3 + 1] = 0.0F;
     ret[COL_BARRIER * 3 + 2] = 0.0F;
 
     /*
-     * Highlighted errors are red as well.
+     * Only error highlights use red.
      */
     ret[COL_ERR * 3 + 0] = 1.0F;
     ret[COL_ERR * 3 + 1] = 0.0F;
@@ -2714,6 +2715,17 @@ static void draw_wires(drawing *dr, int cx, int cy, int radius,
     int npoints, d, dsh, i;
     bool any_wire_this_colour = false;
     float xf, yf;
+
+    /* Axis-aligned arms have exact pixel bounds, including when the
+     * core is one pixel wide. Only rotating tiles need a polygon. */
+    if (!(tile & TILE_ROTATING)) {
+        for (d = 1, dsh = 0; d < 16; d *= 2, dsh++) {
+            int type = (tile >> (TILE_WIRE_SHIFT + 2*dsh)) & 3;
+            if (bitmap & (1 << type))
+                network_arm(dr, cx, cy, X(d), Y(d), radius, halfwidth, colour);
+        }
+        return;
+    }
 
     npoints = 0;
     for (d = 1, dsh = 0; d < 16; d *= 2, dsh++) {
@@ -2844,34 +2856,16 @@ static void draw_tile(drawing *dr, game_drawstate *ds, int x, int y,
             continue;     /* wire on edge would be overdrawn anyway */
 
         for (pass = 0; pass < 2; pass++) {
-            int x, y, w, h;
             int col = (pass == 0 || edgetype == 1 ? COL_WIRE :
                        edgetype == 2 ? COL_POWERED : COL_ERR);
-            int halfwidth = pass == 0 ? 2*LINE_THICK-1 : LINE_THICK-1;
-
-            if (X(d) < 0) {
-                x = tx;
-                w = border_tl;
-            } else if (X(d) > 0) {
-                x = tx + TILE_SIZE - border_br;
-                w = border_br;
-            } else {
-                x = cx - halfwidth;
-                w = 2 * halfwidth + 1;
-            }
-
-            if (Y(d) < 0) {
-                y = ty;
-                h = border_tl;
-            } else if (Y(d) > 0) {
-                y = ty + TILE_SIZE - border_br;
-                h = border_br;
-            } else {
-                y = cy - halfwidth;
-                h = 2 * halfwidth + 1;
-            }
-
-            draw_rect(dr, x, y, w, h, col);
+            int half = pass == 0 ? 2*LINE_THICK-1 : LINE_THICK-1;
+            int depth = (d == L || d == U) ? border_tl : border_br;
+            int start = TILE_SIZE - depth;
+            int px = d == L ? tx : d == R ? tx + start : cx - half;
+            int py = d == U ? ty : d == D ? ty + start : cy - half;
+            if (depth > 0)
+                draw_rect(dr, px, py, X(d) ? depth : 2*half+1,
+                          Y(d) ? depth : 2*half+1, col);
         }
     }
 
@@ -2912,6 +2906,18 @@ static void draw_tile(drawing *dr, game_drawstate *ds, int x, int y,
             col = (pass == 0 || endtype == 3 ? COL_WIRE :
                    endtype == 2 ? COL_POWERED : COL_ENDPOINT);
 
+            if (!(tile & TILE_ROTATING)) {
+                int outer = (int)(TILE_SIZE * 0.24F + 0.5F) + LINE_THICK-1;
+                int r = outer - pass * LINE_THICK;
+                if (r >= 0)
+                    draw_rect(dr, cx-r, cy-r, 2*r+1, 2*r+1, col);
+                /* Continue a live wire through the endpoint outline. */
+                if (pass && endtype == 2)
+                    draw_wires(dr, cx, cy, outer, tile, 0x4,
+                               COL_POWERED, LINE_THICK-1, matrix);
+                continue;
+            }
+
             points[0] = +1; points[1] = +1;
             points[2] = +1; points[3] = -1;
             points[4] = -1; points[5] = -1;
@@ -2933,30 +2939,28 @@ static void draw_tile(drawing *dr, game_drawstate *ds, int x, int y,
      * Draw barriers along grid edges.
      */
     for (pass = 0; pass < 2; pass++) {
-        int btl = border_tl, bbr = border_br, col = COL_BARRIER;
-        if (pass == 0) {
-            btl += barrier_outline_thick;
-            bbr += barrier_outline_thick;
-            col = COL_WIRE;
+        int outline = pass ? 0 : barrier_outline_thick;
+        int near = border_tl + outline, far = border_br + outline;
+        for (d = 1; d < 16; d *= 2) {
+            int dx = X(d), dy = Y(d);
+            if (tile & (d << TILE_BARRIER_SHIFT)) {
+                int px = tx + (dx > 0 ? TILE_SIZE - far : 0);
+                int py = ty + (dy > 0 ? TILE_SIZE - far : 0);
+                int w = dx ? (dx > 0 ? far : near) : TILE_SIZE;
+                int h = dy ? (dy > 0 ? far : near) : TILE_SIZE;
+                if (pass)
+                    network_wall(dr, px, py, w, h, COL_WIRE, COL_BACKGROUND);
+                else
+                    draw_rect(dr, px, py, w, h, COL_WIRE);
+            }
+            if (!pass && (tile & (d << TILE_BARRIER_CORNER_SHIFT))) {
+                dx += X(A(d));
+                dy += Y(A(d));
+                draw_rect(dr, tx + (dx > 0 ? TILE_SIZE - far : 0),
+                          ty + (dy > 0 ? TILE_SIZE - far : 0),
+                          dx > 0 ? far : near, dy > 0 ? far : near, COL_WIRE);
+            }
         }
-
-        if (tile & (L << TILE_BARRIER_SHIFT))
-            draw_rect(dr, tx, ty, btl, TILE_SIZE, col);
-        if (tile & (R << TILE_BARRIER_SHIFT))
-            draw_rect(dr, tx+TILE_SIZE-bbr, ty, bbr, TILE_SIZE, col);
-        if (tile & (U << TILE_BARRIER_SHIFT))
-            draw_rect(dr, tx, ty, TILE_SIZE, btl, col);
-        if (tile & (D << TILE_BARRIER_SHIFT))
-            draw_rect(dr, tx, ty+TILE_SIZE-bbr, TILE_SIZE, bbr, col);
-
-        if (tile & (R << TILE_BARRIER_CORNER_SHIFT))
-            draw_rect(dr, tx+TILE_SIZE-bbr, ty, bbr, btl, col);
-        if (tile & (U << TILE_BARRIER_CORNER_SHIFT))
-            draw_rect(dr, tx, ty, btl, btl, col);
-        if (tile & (L << TILE_BARRIER_CORNER_SHIFT))
-            draw_rect(dr, tx, ty+TILE_SIZE-bbr, btl, bbr, col);
-        if (tile & (D << TILE_BARRIER_CORNER_SHIFT))
-            draw_rect(dr, tx+TILE_SIZE-bbr, ty+TILE_SIZE-bbr, bbr, bbr, col);
     }
 
     /*
