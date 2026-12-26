@@ -1,0 +1,49 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android build dependencies
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - name: Give the fork a separate installation and file provider
+        run: |
+          sed -i '/^        debug {/a\            applicationIdSuffix = ".smcateer"' app/build.gradle.kts
+          git grep -l -F 'name.boyle.chris.sgtpuzzles.fileprovider' -- app/src/main | xargs -r sed -i 's/name\.boyle\.chris\.sgtpuzzles\.fileprovider/name.boyle.chris.sgtpuzzles.smcateer.fileprovider/g'
+      - name: Restore optional persistent debug signing key
+        env:
+          KEY: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEY" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$KEY" | base64 -d > ~/.android/debug.keystore
+          else
+            echo "::warning::Temporary signing key. Future builds may require reinstalling."
+          fi
+      - run: bash gradlew --no-daemon :app:assembleDebug
+      - name: Verify APK signature and package
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+          test "$(apkanalyzer manifest application-id "$apk")" = name.boyle.chris.sgtpuzzles.smcateer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sgtpuzzles-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
