@@ -3475,17 +3475,11 @@ static void game_redraw_line(drawing *dr, game_drawstate *ds,const game_ui *ui,
     grid_to_screen(ds, g, e->dot1->x, e->dot1->y, &x1, &y1);
     grid_to_screen(ds, g, e->dot2->x, e->dot2->y, &x2, &y2);
 
-    if (line_colour == COL_FAINT) {
-	if (ui->draw_faint_lines)
-            draw_thick_line(dr, ds->tilesize/24.0,
-                            x1 + 0.5, y1 + 0.5,
-                            x2 + 0.5, y2 + 0.5,
-                            line_colour);
-    } else {
-	draw_thick_line(dr, ds->tilesize*3/32.0,
-			x1 + 0.5, y1 + 0.5,
-			x2 + 0.5, y2 + 0.5,
-			line_colour);
+    /* Android uses the same pixel centres for line ends and vertex dots. */
+    if (line_colour != COL_FAINT || ui->draw_faint_lines) {
+        float width = line_colour == COL_FAINT ? ds->tilesize/24.0F :
+            ds->tilesize*3/32.0F;
+        draw_thick_line(dr, width, x1, y1, x2, y2, line_colour);
     }
 }
 

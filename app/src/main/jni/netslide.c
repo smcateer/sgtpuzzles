@@ -1335,12 +1335,9 @@ static void draw_barrier_corner(drawing *dr, game_drawstate *ds,
     x1 = (dx > 0 ? TILE_SIZE+TILE_BORDER-1 : 0);
     y1 = (dy > 0 ? TILE_SIZE+TILE_BORDER-1 : 0);
 
+    /* Each neighbouring tile fills its quadrant of the square join. */
     draw_rect_coords(dr, bx+x1, by+y1,
-                     bx+x1-TILE_BORDER*dx, by+y1-(TILE_BORDER-1)*dy,
-                     COL_WALL);
-    draw_rect_coords(dr, bx+x1, by+y1,
-                     bx+x1-(TILE_BORDER-1)*dx, by+y1-TILE_BORDER*dy,
-                     COL_WALL);
+                     bx+x1-TILE_BORDER*dx, by+y1-TILE_BORDER*dy, COL_WALL);
 }
 
 static void draw_barrier(drawing *dr, game_drawstate *ds,
