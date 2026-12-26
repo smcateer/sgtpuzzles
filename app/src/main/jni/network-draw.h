@@ -12,23 +12,11 @@ static void network_arm(drawing *dr, int cx, int cy, int dx, int dy,
     draw_rect(dr, x, y, dx ? length : width, dy ? length : width, colour);
 }
 
-/* Cut evenly spaced slots in a solid wall. Both halves of a shared
- * edge use the same phase. Background contrasts with wire in both themes. */
-static void network_wall(drawing *dr, int x, int y, int w, int h,
-                         int wire, int background)
+/* Solid amber (#F5B64C) in both games. Leave red for faulty wires. */
+static void network_wall_colour(float *rgb)
 {
-    if (w <= 0 || h <= 0)
-        return;
-    int length = w > h ? w : h;
-    int count = 1 + length / 9;
-    draw_rect(dr, x, y, w, h, wire);
-    for (int i = 0; i < count; i++) {
-        int start = (4*i+1)*length / (4*count);
-        int end = ((4*i+3)*length + 4*count-1) / (4*count);
-        if (w > h)
-            draw_rect(dr, x+start, y, end-start, h, background);
-        else
-            draw_rect(dr, x, y+start, w, end-start, background);
-    }
+    rgb[0] = 245.0F / 255;
+    rgb[1] = 182.0F / 255;
+    rgb[2] = 76.0F / 255;
 }
 #endif

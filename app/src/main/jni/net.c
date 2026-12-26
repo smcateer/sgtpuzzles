@@ -81,7 +81,7 @@ enum {
     COL_WIRE,
     COL_ENDPOINT,
     COL_POWERED,
-    COL_BARRIER,
+    COL_WALL,
     COL_ERR,
     NCOLOURS
 };
@@ -2647,12 +2647,7 @@ static float *game_colours(frontend *fe, int *ncolours)
     ret[COL_POWERED * 3 + 1] = 1.0F;
     ret[COL_POWERED * 3 + 2] = 1.0F;
 
-    /*
-     * Preserve the legacy barrier palette slot for Android colour indices.
-     */
-    ret[COL_BARRIER * 3 + 0] = 1.0F;
-    ret[COL_BARRIER * 3 + 1] = 0.0F;
-    ret[COL_BARRIER * 3 + 2] = 0.0F;
+    network_wall_colour(&ret[COL_WALL * 3]);
 
     /*
      * Only error highlights use red.
@@ -2938,8 +2933,8 @@ static void draw_tile(drawing *dr, game_drawstate *ds, int x, int y,
     /*
      * Draw barriers along grid edges.
      */
-    for (pass = 0; pass < 2; pass++) {
-        int outline = pass ? 0 : barrier_outline_thick;
+    {
+        int outline = barrier_outline_thick;
         int near = border_tl + outline, far = border_br + outline;
         for (d = 1; d < 16; d *= 2) {
             int dx = X(d), dy = Y(d);
@@ -2948,17 +2943,14 @@ static void draw_tile(drawing *dr, game_drawstate *ds, int x, int y,
                 int py = ty + (dy > 0 ? TILE_SIZE - far : 0);
                 int w = dx ? (dx > 0 ? far : near) : TILE_SIZE;
                 int h = dy ? (dy > 0 ? far : near) : TILE_SIZE;
-                if (pass)
-                    network_wall(dr, px, py, w, h, COL_WIRE, COL_BACKGROUND);
-                else
-                    draw_rect(dr, px, py, w, h, COL_WIRE);
+                draw_rect(dr, px, py, w, h, COL_WALL);
             }
-            if (!pass && (tile & (d << TILE_BARRIER_CORNER_SHIFT))) {
+            if ((tile & (d << TILE_BARRIER_CORNER_SHIFT))) {
                 dx += X(A(d));
                 dy += Y(A(d));
                 draw_rect(dr, tx + (dx > 0 ? TILE_SIZE - far : 0),
                           ty + (dy > 0 ? TILE_SIZE - far : 0),
-                          dx > 0 ? far : near, dy > 0 ? far : near, COL_WIRE);
+                          dx > 0 ? far : near, dy > 0 ? far : near, COL_WALL);
             }
         }
     }

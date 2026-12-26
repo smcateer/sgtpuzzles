@@ -74,7 +74,7 @@ enum {
     COL_WIRE,
     COL_ENDPOINT,
     COL_POWERED,
-    COL_BARRIER,
+    COL_WALL,
     COL_LOWLIGHT,
     COL_TEXT,
     NCOLOURS
@@ -1276,12 +1276,7 @@ static float *game_colours(frontend *fe, int *ncolours)
     ret[COL_POWERED * 3 + 1] = 1.0F;
     ret[COL_POWERED * 3 + 2] = 1.0F;
 
-    /*
-     * Preserve the legacy barrier palette slot for Android colour indices.
-     */
-    ret[COL_BARRIER * 3 + 0] = 1.0F;
-    ret[COL_BARRIER * 3 + 1] = 0.0F;
-    ret[COL_BARRIER * 3 + 2] = 0.0F;
+    network_wall_colour(&ret[COL_WALL * 3]);
 
     /*
      * Unpowered endpoints are blue.
@@ -1326,7 +1321,7 @@ static void draw_rect_coords(drawing *dr, int x1, int y1, int x2, int y2,
 }
 
 static void draw_barrier_corner(drawing *dr, game_drawstate *ds,
-                                int x, int y, int dir, int phase)
+                                int x, int y, int dir)
 {
     int bx = BORDER + WINDOW_OFFSET + TILE_SIZE * x;
     int by = BORDER + WINDOW_OFFSET + TILE_SIZE * y;
@@ -1340,22 +1335,16 @@ static void draw_barrier_corner(drawing *dr, game_drawstate *ds,
     x1 = (dx > 0 ? TILE_SIZE+TILE_BORDER-1 : 0);
     y1 = (dy > 0 ? TILE_SIZE+TILE_BORDER-1 : 0);
 
-    if (phase == 0) {
-        draw_rect_coords(dr, bx+x1, by+y1,
-                         bx+x1-TILE_BORDER*dx, by+y1-(TILE_BORDER-1)*dy,
-                         COL_WIRE);
-        draw_rect_coords(dr, bx+x1, by+y1,
-                         bx+x1-(TILE_BORDER-1)*dx, by+y1-TILE_BORDER*dy,
-                         COL_WIRE);
-    } else {
-        draw_rect_coords(dr, bx+x1, by+y1,
-                         bx+x1-(TILE_BORDER-1)*dx, by+y1-(TILE_BORDER-1)*dy,
-                         COL_WIRE);
-    }
+    draw_rect_coords(dr, bx+x1, by+y1,
+                     bx+x1-TILE_BORDER*dx, by+y1-(TILE_BORDER-1)*dy,
+                     COL_WALL);
+    draw_rect_coords(dr, bx+x1, by+y1,
+                     bx+x1-(TILE_BORDER-1)*dx, by+y1-TILE_BORDER*dy,
+                     COL_WALL);
 }
 
 static void draw_barrier(drawing *dr, game_drawstate *ds,
-                         int x, int y, int dir, int phase)
+                         int x, int y, int dir)
 {
     int bx = BORDER + WINDOW_OFFSET + TILE_SIZE * x;
     int by = BORDER + WINDOW_OFFSET + TILE_SIZE * y;
@@ -1366,11 +1355,8 @@ static void draw_barrier(drawing *dr, game_drawstate *ds,
     w = (X(dir) ? TILE_BORDER : TILE_SIZE - TILE_BORDER);
     h = (Y(dir) ? TILE_BORDER : TILE_SIZE - TILE_BORDER);
 
-    if (phase == 0) {
-        draw_rect(dr, bx+x1-X(dir), by+y1-Y(dir), w, h, COL_WIRE);
-    } else {
-        network_wall(dr, bx+x1, by+y1, w, h, COL_WIRE, COL_BACKGROUND);
-    }
+    draw_rect(dr, bx+x1-(X(dir)>0), by+y1-(Y(dir)>0),
+              w+(X(dir)!=0), h+(Y(dir)!=0), COL_WALL);
 }
 
 static void draw_tile(drawing *dr, game_drawstate *ds, const game_state *state,
@@ -1514,21 +1500,18 @@ static void draw_tile(drawing *dr, game_drawstate *ds, const game_state *state,
 static void draw_tile_barriers(drawing *dr, game_drawstate *ds,
                                const game_state *state, int x, int y)
 {
-    int phase;
     int dir;
     int bx = BORDER + WINDOW_OFFSET + TILE_SIZE * x;
     int by = BORDER + WINDOW_OFFSET + TILE_SIZE * y;
     /*
      * Draw barrier corners, and then barriers.
      */
-    for (phase = 0; phase < 2; phase++) {
-        for (dir = 1; dir < 0x10; dir <<= 1)
-            if (barrier(state, x, y) & (dir << 4))
-                draw_barrier_corner(dr, ds, x, y, dir << 4, phase);
-        for (dir = 1; dir < 0x10; dir <<= 1)
-            if (barrier(state, x, y) & dir)
-                draw_barrier(dr, ds, x, y, dir, phase);
-    }
+    for (dir = 1; dir < 0x10; dir <<= 1)
+        if (barrier(state, x, y) & (dir << 4))
+            draw_barrier_corner(dr, ds, x, y, dir << 4);
+    for (dir = 1; dir < 0x10; dir <<= 1)
+        if (barrier(state, x, y) & dir)
+            draw_barrier(dr, ds, x, y, dir);
 
     draw_update(dr, bx, by, TILE_SIZE+TILE_BORDER, TILE_SIZE+TILE_BORDER);
 }
@@ -1594,41 +1577,38 @@ static void game_redraw(drawing *dr, game_drawstate *ds,
      * Draw the exterior barrier lines if this is our first call.
      */
     if (!ds->started) {
-        int phase;
 
         ds->started = true;
 
-        for (phase = 0; phase < 2; phase++) {
 
-            for (x = 0; x < ds->width; x++) {
-                if (barrier(state, x, 0) & UL)
-                    draw_barrier_corner(dr, ds, x, -1, LD, phase);
-                if (barrier(state, x, 0) & RU)
-                    draw_barrier_corner(dr, ds, x, -1, DR, phase);
-                if (barrier(state, x, 0) & U)
-                    draw_barrier(dr, ds, x, -1, D, phase);
-                if (barrier(state, x, ds->height-1) & DR)
-                    draw_barrier_corner(dr, ds, x, ds->height, RU, phase);
-                if (barrier(state, x, ds->height-1) & LD)
-                    draw_barrier_corner(dr, ds, x, ds->height, UL, phase);
-                if (barrier(state, x, ds->height-1) & D)
-                    draw_barrier(dr, ds, x, ds->height, U, phase);
-            }
+        for (x = 0; x < ds->width; x++) {
+            if (barrier(state, x, 0) & UL)
+                draw_barrier_corner(dr, ds, x, -1, LD);
+            if (barrier(state, x, 0) & RU)
+                draw_barrier_corner(dr, ds, x, -1, DR);
+            if (barrier(state, x, 0) & U)
+                draw_barrier(dr, ds, x, -1, D);
+            if (barrier(state, x, ds->height-1) & DR)
+                draw_barrier_corner(dr, ds, x, ds->height, RU);
+            if (barrier(state, x, ds->height-1) & LD)
+                draw_barrier_corner(dr, ds, x, ds->height, UL);
+            if (barrier(state, x, ds->height-1) & D)
+                draw_barrier(dr, ds, x, ds->height, U);
+        }
 
-            for (y = 0; y < ds->height; y++) {
-                if (barrier(state, 0, y) & UL)
-                    draw_barrier_corner(dr, ds, -1, y, RU, phase);
-                if (barrier(state, 0, y) & LD)
-                    draw_barrier_corner(dr, ds, -1, y, DR, phase);
-                if (barrier(state, 0, y) & L)
-                    draw_barrier(dr, ds, -1, y, R, phase);
-                if (barrier(state, ds->width-1, y) & RU)
-                    draw_barrier_corner(dr, ds, ds->width, y, UL, phase);
-                if (barrier(state, ds->width-1, y) & DR)
-                    draw_barrier_corner(dr, ds, ds->width, y, LD, phase);
-                if (barrier(state, ds->width-1, y) & R)
-                    draw_barrier(dr, ds, ds->width, y, L, phase);
-            }
+        for (y = 0; y < ds->height; y++) {
+            if (barrier(state, 0, y) & UL)
+                draw_barrier_corner(dr, ds, -1, y, RU);
+            if (barrier(state, 0, y) & LD)
+                draw_barrier_corner(dr, ds, -1, y, DR);
+            if (barrier(state, 0, y) & L)
+                draw_barrier(dr, ds, -1, y, R);
+            if (barrier(state, ds->width-1, y) & RU)
+                draw_barrier_corner(dr, ds, ds->width, y, UL);
+            if (barrier(state, ds->width-1, y) & DR)
+                draw_barrier_corner(dr, ds, ds->width, y, LD);
+            if (barrier(state, ds->width-1, y) & R)
+                draw_barrier(dr, ds, ds->width, y, L);
         }
 
         /*
