@@ -405,8 +405,21 @@ class GameView(context: Context, attrs: AttributeSet?) : View(context, attrs), V
         return handleTouchEvent(event, sdRet || gdRet)
     }
 
+    private var sourceTap: PointF? = null
+
     private fun handleTouchEvent(event: MotionEvent, consumedAsScrollOrGesture: Boolean): Boolean {
         event.point?.let { lastTouch = it }
+        // Leave both gesture detectors in charge of pinch and two-finger pan.
+        if (sourceTap != null) {
+            if (event.pointerCount > 1 || event.actionMasked == MotionEvent.ACTION_CANCEL ||
+                movedPastTouchSlop(event.x, event.y)) {
+                sourceTap = null
+            } else if (event.actionMasked == MotionEvent.ACTION_UP) {
+                sourceTap?.let { parent.selectNetSource(viewToGame(it)) }
+                sourceTap = null
+                return true
+            }
+        }
         return when (event.action) {
             MotionEvent.ACTION_UP -> {
                 parent.handler.removeCallbacks(sendLongPress)
@@ -485,6 +498,12 @@ class GameView(context: Context, attrs: AttributeSet?) : View(context, attrs), V
                     touchStart = event.point
                     if (touchStart == null) return false
                     parent.handler.removeCallbacks(sendLongPress)
+                    sourceTap = null
+                    if (parent.selectingNetSource) {
+                        sourceTap = touchStart
+                        touchState = TouchState.IDLE
+                        return true
+                    }
                     if ((MotionEventCompat.isFromSource(event, SOURCE_MOUSE)
                             || MotionEventCompat.isFromSource(event, SOURCE_STYLUS)
                             || event.getToolType(event.actionIndex) == TOOL_TYPE_STYLUS) &&
@@ -1054,7 +1073,7 @@ class GameView(context: Context, attrs: AttributeSet?) : View(context, attrs), V
         const val FIRST_MOUSE = LEFT_BUTTON
         const val LAST_MOUSE = 0x208
         private const val MOD_CTRL = 0x1000
-        private const val MOD_SHIFT = 0x2000
+        const val MOD_SHIFT = 0x2000
         private const val ALIGN_V_CENTRE = 0x100
         private const val ALIGN_H_CENTRE = 0x001
         private const val ALIGN_H_RIGHT = 0x002

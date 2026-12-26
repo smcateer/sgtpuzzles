@@ -367,7 +367,9 @@ class GamePlay : ActivityWithLoadButton(), OnSharedPreferenceChangeListener, Gam
                     if (!swapLROn && currentBackend === PALISADE && "HJKL".indexOf(ch) > -1) ch.lowercaseChar()
                     else ch
                 runOnUiThread {
-                    sendKey(0, 0, maybeLowercase.code, isRepeat)
+                    val shiftView = currentBackend === NET && buttons.wrappingNet.value &&
+                        buttons.viewport.value && c in GameView.CURSOR_UP..GameView.CURSOR_RIGHT
+                    sendKey(0, 0, if (shiftView) c or GameView.MOD_SHIFT else maybeLowercase.code, isRepeat)
                 }
             }
             onSwapLRListener.value = { swap: Boolean ->
@@ -931,6 +933,9 @@ class GamePlay : ActivityWithLoadButton(), OnSharedPreferenceChangeListener, Gam
         gameView.keysHandled = 0
         everCompleted = false
         val currentParams = orientGameType(currentBackend, gameEngine.currentParams!!)
+        buttons.sourceArmed.value = false
+        buttons.viewport.value = false
+        buttons.wrappingNet.value = currentBackend === NET && 'w' in currentParams
         refreshPresets(currentParams)
         gameView.setDragModeFor(currentBackend)
         title = currentBackend!!.displayName
@@ -1050,6 +1055,15 @@ class GamePlay : ActivityWithLoadButton(), OnSharedPreferenceChangeListener, Gam
         if (!currentBackend!!.swapLRNatively) swapLROn = swap
         currentBackend!!.putSwapLR(this, swap)
         buttons.swapLR.value = swap
+    }
+
+    val selectingNetSource: Boolean
+        get() = currentBackend === NET && buttons.sourceArmed.value
+
+    fun selectNetSource(p: PointF) {
+        if (!selectingNetSource || progress != null) return
+        buttons.sourceArmed.value = false
+        sendKey(p, 0x1ff) // NET_SELECT_SOURCE in net.c
     }
 
     fun sendKey(p: PointF, k: Int) {

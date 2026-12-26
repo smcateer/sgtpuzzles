@@ -139,12 +139,19 @@ enum class ArrowMode {
     fun hasArrows(): Boolean = this != NO_ARROWS
 }
 
+private const val SOURCE_KEY = '⚡'
+private const val VIEWPORT_KEY = '⊞'
+private val LocalNetPanel = androidx.compose.runtime.staticCompositionLocalOf<ButtonsView?> { null }
+
 class ButtonsView(context: Context, attrs: AttributeSet? = null) :
     AbstractComposeView(context, attrs) {
     private val prefs: SharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
 
     val keys = mutableStateOf("")
     val arrowMode = mutableStateOf(NO_ARROWS)
+    val sourceArmed = mutableStateOf(false)
+    val viewport = mutableStateOf(false)
+    val wrappingNet = mutableStateOf(false)
     val swapLR = mutableStateOf(false)
     val hidePrimary = mutableStateOf(false)
     val disableCharacterIcons = mutableStateOf("")
@@ -169,20 +176,22 @@ class ButtonsView(context: Context, attrs: AttributeSet? = null) :
             }
         }
 
-        Buttons(
-            keys,
-            backend,
-            arrowMode,
-            swapLR,
-            hidePrimary,
-            disableCharacterIcons,
-            undoEnabled,
-            redoEnabled,
-            LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
-            borders,
-            onKeyListener,
-            onSwapLRListener
-        )
+        androidx.compose.runtime.CompositionLocalProvider(LocalNetPanel provides this) {
+            Buttons(
+                keys,
+                backend,
+                arrowMode,
+                swapLR,
+                hidePrimary,
+                disableCharacterIcons,
+                undoEnabled,
+                redoEnabled,
+                LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                borders,
+                onKeyListener,
+                onSwapLRListener
+            )
+        }
     }
 }
 
@@ -205,7 +214,9 @@ private fun Buttons(
     onSwapLR: State<(Boolean) -> Unit>
 ) {
     BoxWithConstraints {
-        val keyList = keys.value.toList()
+        val keyList = if (backend.value == NET)
+            keys.value.replace("$SWAP_L_R_KEY", "$SOURCE_KEY$SWAP_L_R_KEY").toList()
+        else keys.value.toList()
         val maxDp = if (isLandscape) this.maxHeight else this.maxWidth
         val keySize = dimensionResource(id = R.dimen.keySize)
         val hasArrows = arrowMode.value.hasArrows()
@@ -434,6 +445,10 @@ private fun Character(
             onKey, offset, repeatable = true, borders = borders
         )
 
+        SOURCE_KEY.code -> LocalNetPanel.current?.let { panel ->
+            NetToggle(c.code, R.drawable.net_source, "Select source tile", panel.sourceArmed, offset, borders)
+        }
+
         SWAP_L_R_KEY.code -> IconKeyButton(
             c.code, R.drawable.ic_action_swap_l_r, "Swap press and long press",
             remember { mutableStateOf({ _, _ ->
@@ -454,6 +469,16 @@ private fun Character(
 @Composable
 fun DpOffset.toIntOffset(): IntOffset = with(LocalDensity.current) {
     IntOffset(x.roundToPx(), y.roundToPx())
+}
+
+@Composable
+private fun NetToggle(code: Int, icon: Int, label: String, active: MutableState<Boolean>,
+                      offset: IntOffset, borders: State<Boolean>) {
+    val toggle = remember(active) {
+        mutableStateOf<(Int, Boolean) -> Unit>({ _, _ -> active.value = !active.value })
+    }
+    IconKeyButton(code, icon, if (active.value) "$label, on" else "$label, off",
+        toggle, offset, on = active, borders = borders)
 }
 
 @Composable
@@ -517,6 +542,11 @@ private fun Arrows(
         animationSpec = slowerSpring,
         label = "secondaryOffset"
     )
+    val panel = LocalNetPanel.current
+    if (backend.value == NET && arrowMode.value == ARROWS_ONLY && panel?.wrappingNet?.value == true) {
+        NetToggle(VIEWPORT_KEY.code, R.drawable.net_viewport, "Shift viewport", panel.viewport,
+            DpOffset(arrowsRightEdge - 3 * keySize, arrowsBottomEdge - 2 * keySize).toIntOffset(), borders)
+    }
     for (arrow in arrows) {
         when (arrow) {
             '\n'.code -> AnimatedVisibility(

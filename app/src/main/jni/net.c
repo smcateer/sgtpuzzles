@@ -2176,6 +2176,9 @@ struct game_drawstate {
 /* ----------------------------------------------------------------------
  * Process a move.
  */
+/* Android panel sends this with the tapped point, without a mouse press. */
+#define NET_SELECT_SOURCE 0x1ff
+
 static char *interpret_move(const game_state *state, game_ui *ui,
                             const game_drawstate *ds,
                             int x, int y, int button)
@@ -2192,7 +2195,7 @@ static char *interpret_move(const game_state *state, game_ui *ui,
     nullret = NULL;
     action = NONE;
 
-    if (button == LEFT_BUTTON ||
+    if (button == NET_SELECT_SOURCE || button == LEFT_BUTTON ||
 	button == MIDDLE_BUTTON ||
 #ifdef USE_DRAGGING
 	button == LEFT_DRAG ||
@@ -2228,12 +2231,21 @@ static char *interpret_move(const game_state *state, game_ui *ui,
 	    return nullret;
 #endif
         }
+        if (button == NET_SELECT_SOURCE && (x < 0 || y < 0 ||
+            tx >= state->width || ty >= state->height))
+            return nullret;
         /* Transform from physical to game coords */
         tx = (tx + ui->org_x) % state->width;
         ty = (ty + ui->org_y) % state->height;
 	if (x % TILE_SIZE >= TILE_SIZE - LINE_THICK ||
 	    y % TILE_SIZE >= TILE_SIZE - LINE_THICK)
 	    return nullret;
+
+        if (button == NET_SELECT_SOURCE) {
+            ui->cx = tx;
+            ui->cy = ty;
+            return MOVE_UI_UPDATE;
+        }
 
 #ifdef USE_DRAGGING
 
